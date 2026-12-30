@@ -27,7 +27,7 @@ nav button{border:0;color:var(--mute);padding:14px 0}nav button[aria-current=tru
 
 <div id="p0">
 <input type="month" id="month" aria-label="Bulan"><div class="big" id="total"></div>
-<form id="fx"><input name="amt" inputmode="numeric" placeholder="Nominal (Rp)" required><select name="cat" aria-label="Kategori"><option>Makan</option><option>Transportasi</option><option>Gaji</option><option>Listrik/air/internet</option><option>Tabungan</option><option>Dana darurat</option></select><input type="date" name="date" aria-label="Tanggal" required><input name="note" placeholder="Catatan"><button class="main">Simpan</button></form>
+<form id="fx"><select name="kind" aria-label="Jenis"><option>Pengeluaran</option><option>Pemasukan</option></select><input name="amt" inputmode="numeric" placeholder="Nominal (Rp)" required><select name="cat" aria-label="Kategori"><option>Makan</option><option>Transportasi</option><option value="Gaji">Gaji (saya bayarkan)</option><option>Listrik/air/internet</option><option>Tabungan</option><option>Dana darurat</option></select><input type="date" name="date" aria-label="Tanggal" required><input name="note" placeholder="Catatan (contoh: gaji bulan ini)"><button class="main" id="go">Simpan</button><button type="button" id="cancel" hidden>Batal ubah</button></form>
 <div id="saved"></div><h2>Kategori terbesar dan rata-rata</h2><div id="cats"></div>
 <h2>Transaksi</h2><div id="list"></div>
 <button id="dl">Unduh rekap CSV</button>
@@ -49,7 +49,7 @@ nav button{border:0;color:var(--mute);padding:14px 0}nav button[aria-current=tru
 const $=id=>document.getElementById(id),rp=n=>'Rp'+n.toLocaleString('id-ID');
 const el=(t,text,cls)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
-const S={expenses:load('expenses',[]),funds:load('funds',[]),debts:load('debts',[]),targets:load('targets',{})};
+const S={expenses:load('expenses',[]),income:load('income',[]),funds:load('funds',[]),debts:load('debts',[]),targets:load('targets',{})};
 const save=()=>{try{for(const k in S)localStorage.setItem(k,JSON.stringify(S[k]))}catch(e){alert('Gagal menyimpan di HP ini.')}render()};
 const num=v=>{const n=Number(String(v).replace(/[.\s]/g,''));return Number.isInteger(n)&&n>0?n:0};
 const sum=a=>a.reduce((s,x)=>s+x.amt,0),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
@@ -64,10 +64,11 @@ const fund=type=>[...S.funds.filter(x=>x.type===type),...S.expenses.filter(x=>x.
 const month=()=>S.expenses.filter(x=>x.date.startsWith($('month').value)).sort((a,b)=>b.date.localeCompare(a.date));
 function render(){
   const m=month(),isSave=x=>x.cat==='Tabungan'||x.cat==='Dana darurat',t=sum(m.filter(x=>!isSave(x)));$('total').textContent=rp(t);
-  $('saved').textContent='Disisihkan bulan ini: '+rp(sum(m.filter(isSave)));
+  const mo=a=>a.filter(x=>x.date.startsWith($('month').value)),inc=mo(S.income),masuk=sum(inc),aside=sum(m.filter(isSave))+sum(mo(S.funds));
+  $('saved').replaceChildren(line('Pemasukan',rp(masuk)),line('Disisihkan',rp(aside)),line('Sisa uang',rp(masuk-t-aside)));
   const stat=[...$('fx').cat.options].map(o=>{const h=m.filter(x=>x.cat===o.value);return{c:o.value,v:sum(h),n:h.length}}).sort((a,b)=>b.v-a.v),max=stat[0].v;
   $('cats').replaceChildren(...stat.map(k=>box(line(k.c,rp(k.v)),bar(k.v,max),el('small',k.n?`Rata-rata ${rp(Math.round(k.v/k.n))} per transaksi (${k.n}x)`:'Belum ada transaksi'))));
-  $('list').replaceChildren(...m.map(x=>box(line(x.cat,rp(x.amt)),el('small',x.date.split('-').reverse().join('/')+' '+(x.note||'')+' '),remove('expenses',x))));
+  $('list').replaceChildren(...[...inc,...m].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>box(line(x.cat||'Pemasukan',(x.cat?'':'+ ')+rp(x.amt)),el('small',x.date.split('-').reverse().join('/')+' '+(x.note||'')+' '),btn('Ubah',()=>edit(x)),remove(x.cat?'expenses':'income',x))));
   $('funds').replaceChildren(...['Tabungan','Dana darurat'].map(type=>{
     const h=fund(type),v=sum(h),g=S.targets[type]||0;
     return box(el('h2',type),el('div',rp(v),'big'),bar(v,g),el('small',g?'Target '+rp(g):'Belum ada target'),el('br'),
@@ -79,7 +80,17 @@ function render(){
       ...(left?[btn('Bayar',()=>{const n=num(prompt('Jumlah dibayar (Rp)',left));if(n){x.paid+=Math.min(n,left);save()}})]:[]),remove('debts',x))}));
 }
 const submit=(id,fn)=>$(id).onsubmit=e=>{e.preventDefault();const f=e.target,n=num(f.amt.value);if(!n){alert('Isi nominal dengan angka bulat.');return}fn(f,n);f.amt.value='';save()};
-submit('fx',(f,n)=>{S.expenses.push({id:uid(),amt:n,cat:f.cat.value,date:f.date.value,note:f.note.value.trim()});$('month').value=f.date.value.slice(0,7);f.note.value=''});
+let editing=null;
+const fx=$('fx'),kind=()=>{fx.cat.hidden=fx.kind.value==='Pemasukan'};fx.kind.onchange=kind;
+const stop=()=>{editing=null;$('go').textContent='Simpan';$('cancel').hidden=true;fx.amt.value=fx.note.value='';fx.date.value=today()};
+$('cancel').onclick=stop;
+function edit(x){editing=x.id;fx.kind.value=x.cat?'Pengeluaran':'Pemasukan';if(x.cat)fx.cat.value=x.cat;kind();fx.amt.value=x.amt;fx.date.value=x.date;fx.note.value=x.note||'';$('go').textContent='Simpan perubahan';$('cancel').hidden=false;fx.scrollIntoView()}
+submit('fx',(f,n)=>{
+  const out=f.kind.value==='Pengeluaran',x={id:editing||uid(),amt:n,date:f.date.value,note:f.note.value.trim()};
+  if(out)x.cat=f.cat.value;
+  S.expenses=S.expenses.filter(i=>i.id!==x.id);S.income=S.income.filter(i=>i.id!==x.id);
+  S[out?'expenses':'income'].push(x);$('month').value=x.date.slice(0,7);stop();
+});
 submit('ff',(f,n)=>{const type=f.type.value,d=+f.dir.value;if(d<0&&n>sum(fund(type))){alert('Saldo tidak cukup.');return}S.funds.push({id:uid(),type,amt:n*d,date:today()})});
 submit('fd',(f,n)=>{S.debts.push({id:uid(),kind:f.kind.value,who:f.who.value.trim(),total:n,paid:0});f.who.value=''});
 $('month').onchange=render;
@@ -87,6 +98,7 @@ $('dl').onclick=()=>{
   const q=s=>'"'+String(s||'').replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
   const rows=['Jenis;Tanggal;Keterangan;Nominal;Catatan',
     ...month().map(x=>[x.cat==='Tabungan'||x.cat==='Dana darurat'?'Disisihkan':'Pengeluaran',x.date,q(x.cat),x.amt,q(x.note)].join(';')),
+    ...S.income.filter(x=>x.date.startsWith($('month').value)).map(x=>['Pemasukan',x.date,'',x.amt,q(x.note)].join(';')),
     ...S.funds.map(x=>[x.type,x.date,x.amt<0?'Tarik':'Setor',x.amt,''].join(';')),
     ...S.debts.map(x=>[x.kind,'',q(x.who),x.total-x.paid,q('Sisa dari '+x.total)].join(';'))];
   const u=URL.createObjectURL(new Blob(['\ufeff'+rows.join('\r\n')],{type:'text/csv'})),a=el('a');
