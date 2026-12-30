@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Catatan Pengeluaran</title>
+<meta name="claude:search" content="Aplikasi catatan pengeluaran pribadi harian. Catat tanggal, nominal, kategori, dan catatan, lihat ringkasan bulanan dengan grafik, lalu unduh rekap CSV untuk Excel.">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0e6b63">
+<style>
+:root{--bg:#eef3f2;--card:#fff;--ink:#142c2b;--mute:#566b69;--line:#cfdcda;--act:#0e6b63;--on:#fff;--c0:#2474b5;--c1:#8a55b0;--c2:#b57708;--c3:#c4483a;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1b1b;--card:#172726;--ink:#e6f1ef;--mute:#9db3b0;--line:#2c4240;--act:#5cc9bc;--on:#08201e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1b1b;--card:#172726;--ink:#e6f1ef;--mute:#9db3b0;--line:#2c4240;--act:#5cc9bc;--on:#08201e;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Plus Jakarta Sans',system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+h1{font-size:18px;margin:0}
+h2{font-size:15px;margin:24px 0 8px}
+#total{font-size:36px;font-weight:800;margin:4px 0;font-variant-numeric:tabular-nums}
+section,form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%;min-width:0}
+label{display:block;font-size:13px;color:var(--mute);margin-bottom:10px}
+button{cursor:pointer;font-weight:600}
+.main{background:var(--act);color:var(--on);border:0}
+button:disabled{opacity:.5}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.bar{height:8px;border-radius:4px;margin:2px 0 10px;min-width:2px}
+#days{display:flex;align-items:flex-end;gap:2px;height:90px}
+#days i{flex:1;background:var(--act);border-radius:2px 2px 0 0}
+li{list-style:none;border-bottom:1px solid var(--line);padding:10px 0}
+ul{padding:0;margin:0}
+small{color:var(--mute);display:block;overflow-wrap:anywhere}
+li button{width:auto;padding:4px 10px;font-size:12px}
+#msg{color:var(--mute);min-height:1.5em;margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Catatan pengeluaran</h1>
+<label>Bulan <input type="month" id="month"></label>
+<div id="total">Rp0</div>
+<p id="msg" role="status">Memuat data…</p>
+<form id="f">
+<label>Nominal (Rp)<input id="amt" inputmode="numeric" placeholder="25.000" required></label>
+<label>Kategori<select id="cat"></select></label>
+<label>Tanggal<input type="date" id="date" required></label>
+<label>Catatan<input id="note" maxlength="120" placeholder="Contoh: makan siang"></label>
+<button class="main" id="add" disabled>Simpan pengeluaran</button>
+</form>
+<h2>Per kategori</h2><section id="cats"></section>
+<h2>Per tanggal</h2><section><div id="days" role="img" aria-label="Grafik pengeluaran harian"></div><div class="row"><small>Tgl 1</small><small id="last"></small></div></section>
+<h2>Transaksi</h2><section><ul id="list"></ul></section>
+<p><button id="dl" hidden>Unduh rekap CSV (Excel)</button></p>
+</main>
+<script>
+const CATS=['Transportasi','Gaji','Listrik/air/internet','Makan'];
+const $=id=>document.getElementById(id);
+const rp=n=>'Rp'+n.toLocaleString('id-ID');
+const el=(t,text,cls)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+let items=[],col=null;
+const now=new Date();
+const today=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+$('date').value=today;$('month').value=today.slice(0,7);
+CATS.forEach(c=>$('cat').append(el('option',c)));
+const monthItems=()=>items.filter(x=>x.date.startsWith($('month').value)).sort((a,b)=>b.date.localeCompare(a.date));
+
+function render(){
+  const m=monthItems(),sum=a=>a.reduce((s,x)=>s+x.amt,0);
+  $('total').textContent=rp(sum(m));
+  const per=CATS.map(c=>sum(m.filter(x=>x.cat===c))),max=Math.max(1,...per);
+  $('cats').replaceChildren(...CATS.flatMap((c,i)=>{
+    const r=el('div',null,'row');r.append(el('span',c),el('b',rp(per[i])));
+    const b=el('div',null,'bar');b.style.cssText=`width:${per[i]/max*100}%;background:var(--c${i})`;
+    return [r,b]}));
+  const [y,mo]=$('month').value.split('-').map(Number),n=new Date(y,mo,0).getDate()||31;
+  const d=Array.from({length:n},(_,i)=>sum(m.filter(x=>+x.date.slice(8)===i+1))),dm=Math.max(1,...d);
+  $('days').replaceChildren(...d.map((v,i)=>{const b=el('i');b.style.height=v/dm*100+'%';b.title=`Tgl ${i+1}: ${rp(v)}`;return b}));
+  $('last').textContent='Tgl '+n;
+  $('list').replaceChildren(...m.map(x=>{
+    const li=el('li'),r=el('div',null,'row'),del=el('button','Hapus');
+    r.append(el('span',x.cat),el('b',rp(x.amt)));
+    const r2=el('div',null,'row');r2.append(el('small',x.date.split('-').reverse().join('/')+(x.note?', '+x.note:'')),del);
+    del.onclick=async()=>{
+      if(del.textContent==='Hapus'){del.textContent='Yakin hapus?';return}
+      try{
+        if(col)await col.doc(x.id).delete();
+        const next=items.filter(i=>i.id!==x.id);if(!col)keep(next);
+        items=next;render();
+      }catch(e){$('msg').textContent='Gagal menghapus. Coba lagi.'}
+    };
+    li.append(r,r2);return li}));
+  if(!m.length)$('list').append(el('li','Belum ada pengeluaran di bulan ini.'));
+}
+const keep=a=>localStorage.setItem('expenses',JSON.stringify(a));
+
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  const amt=Number($('amt').value.replace(/[.\s]/g,''));
+  if(!Number.isInteger(amt)||amt<=0){$('msg').textContent='Isi nominal dengan angka bulat, misalnya 25000.';return}
+  const x={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),amt,cat:$('cat').value,date:$('date').value,note:$('note').value.trim()};
+  $('add').disabled=true;
+  try{
+    if(col)await col.doc(x.id).set(x);else keep([...items,x]);
+    if(!items.some(i=>i.id===x.id))items.push(x);
+    $('month').value=x.date.slice(0,7);$('amt').value=$('note').value='';
+    $('msg').textContent='Tersimpan: '+rp(amt);render();
+  }catch(err){$('msg').textContent='Gagal menyimpan. Coba lagi.'}
+  $('add').disabled=false;
+};
+$('month').onchange=render;
+$('dl').onclick=async()=>{
+  const q=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+  const rows=[['Tanggal','Kategori','Nominal','Catatan'].join(';'),...monthItems().reverse().map(x=>[x.date,q(x.cat),x.amt,q(x.note)].join(';'))];
+  const u=URL.createObjectURL(new Blob(['\ufeff'+rows.join('\r\n')],{type:'text/csv'}));
+  const l=el('a');l.href=u;l.download=`pengeluaran-${$('month').value}.csv`;document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
+};
+function ready(text){$('msg').textContent=text;$('add').disabled=false;render()}
+function local(){
+  try{items=JSON.parse(localStorage.getItem('expenses'))||[]}catch(e){}
+  ready('Data disimpan di browser perangkat ini saja.');
+}
+$('dl').hidden=false;local();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
