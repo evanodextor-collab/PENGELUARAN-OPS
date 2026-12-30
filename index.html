@@ -24,8 +24,11 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--bg);bor
 nav button{border:0;color:var(--mute);padding:14px 0}nav button[aria-current=true]{color:var(--act);font-weight:700}
 </style></head><body><main>
 <header><img src="icon-192.png" alt="" width="32" height="32" style="border-radius:8px"><h1>Catatan keuangan</h1></header>
+<div id="login"><form id="fl"><input type="email" name="email" placeholder="Email" required><input type="password" name="pass" placeholder="Kata sandi" required><button class="main">Masuk</button></form></div>
+<div id="app" hidden>
 
 <div id="p0">
+<button type="button" id="out">Keluar</button>
 <input type="month" id="month" aria-label="Bulan"><div class="big" id="total"></div>
 <form id="fx"><select name="kind" aria-label="Jenis"><option>Pengeluaran</option><option>Pemasukan</option></select><input name="amt" inputmode="numeric" placeholder="Nominal (Rp)" required><select name="cat" aria-label="Kategori"><option>Makan</option><option>Transportasi</option><option value="Gaji">Gaji (saya bayarkan)</option><option>Listrik/air/internet</option><option>Tabungan</option><option>Dana darurat</option></select><input type="date" name="date" aria-label="Tanggal" required><input name="note" placeholder="Catatan (contoh: gaji bulan ini)"><button class="main" id="go">Simpan</button><button type="button" id="cancel" hidden>Batal ubah</button></form>
 <div id="saved"></div><h2>Kategori terbesar dan rata-rata</h2><div id="cats"></div>
@@ -43,14 +46,58 @@ nav button{border:0;color:var(--mute);padding:14px 0}nav button[aria-current=tru
 <form id="fd"><select name="kind" aria-label="Jenis"><option value="Hutang">Hutang (saya harus bayar)</option><option value="Piutang">Piutang (orang harus bayar saya)</option></select><input name="who" placeholder="Nama" required><input name="amt" inputmode="numeric" placeholder="Jumlah (Rp)" required><button class="main">Tambah</button></form>
 <div id="debts"></div>
 </div>
-</main>
+</div></main>
 <nav><button>Pengeluaran</button><button>Tabungan</button><button>Hutang</button></nav>
+<script crossorigin="anonymous" src="https://www.gstatic.com/firebasejs/13.5.0/firebase-app-compat.js"></script>
+<script crossorigin="anonymous" src="https://www.gstatic.com/firebasejs/13.5.0/firebase-auth-compat.js"></script>
+<script crossorigin="anonymous" src="https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore-compat.js"></script>
+<script src="config.js"></script>
 <script>
 const $=id=>document.getElementById(id),rp=n=>'Rp'+n.toLocaleString('id-ID');
 const el=(t,text,cls)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
-const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
-const S={expenses:load('expenses',[]),income:load('income',[]),funds:load('funds',[]),debts:load('debts',[]),targets:load('targets',{})};
-const save=()=>{try{for(const k in S)localStorage.setItem(k,JSON.stringify(S[k]))}catch(e){alert('Gagal menyimpan di HP ini.')}render()};
+const S={expenses:[],income:[],funds:[],debts:[],targets:{}},KEYS=Object.keys(S),shadow={},fresh=new Set();
+let root=null;
+const fail=()=>alert('Gagal sinkron. Periksa internet dan Rules di Firebase.');
+const save=()=>{
+  const ops=[];
+  for(const k of KEYS){
+    const now={};
+    if(k==='targets')for(const t in S.targets)now[t]={v:S.targets[t]};else for(const x of S[k])now[x.id]=x;
+    for(const id in now)if(JSON.stringify(now[id])!==shadow[k][id])ops.push([k,id,{...now[id]}]);
+    for(const id in shadow[k])if(!now[id])ops.push([k,id,null]);
+  }
+  for(const [k,id,v] of ops){const d=root.collection(k).doc(id);(v?d.set(v):d.delete()).catch(fail)}
+  render();
+};
+let asked=false;
+function migrate(){
+  if(asked||fresh.size<KEYS.length||localStorage.getItem('moved'))return;asked=true;
+  const old=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+  if(!KEYS.some(k=>old(k)&&Object.keys(old(k)).length))return;
+  if(!confirm('Gabungkan catatan lama di HP ini ke catatan bersama?'))return;
+  for(const k of KEYS){const o=old(k)||[];
+    if(k==='targets')S.targets={...o,...S.targets};else S[k].push(...o.filter(x=>!shadow[k][x.id]))}
+  save();localStorage.setItem('moved','1');
+}
+function start(){
+  firebase.initializeApp(CONFIG);
+  const auth=firebase.auth(),db=firebase.firestore();
+  db.enablePersistence().catch(()=>{});
+  root=db.collection('buku').doc('bersama');
+  let off=[];
+  auth.onAuthStateChanged(u=>{
+    off.forEach(f=>f());off=[];fresh.clear();
+    $('login').hidden=!!u;$('app').hidden=!u;
+    if(u)off=KEYS.map(k=>root.collection(k).onSnapshot({includeMetadataChanges:true},q=>{
+      shadow[k]={};const list=[];
+      q.forEach(d=>{const v=d.data();shadow[k][d.id]=JSON.stringify(v);list.push(v)});
+      S[k]=k==='targets'?Object.fromEntries(q.docs.map(d=>[d.id,d.data().v])):list;
+      render();if(!q.metadata.fromCache){fresh.add(k);migrate()}
+    },fail));
+  });
+  $('fl').onsubmit=e=>{e.preventDefault();const f=e.target;auth.signInWithEmailAndPassword(f.email.value.trim(),f.pass.value).catch(()=>alert('Email atau kata sandi salah, atau tidak ada internet.'))};
+  $('out').onclick=()=>auth.signOut();
+}
 const num=v=>{const n=Number(String(v).replace(/[.\s]/g,''));return Number.isInteger(n)&&n>0?n:0};
 const sum=a=>a.reduce((s,x)=>s+x.amt,0),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const now=new Date(),today=()=>new Date(Date.now()-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
@@ -106,6 +153,6 @@ $('dl').onclick=()=>{
 };
 const tabs=[...document.querySelectorAll('nav button')];
 const show=n=>tabs.forEach((b,i)=>{b.setAttribute('aria-current',i===n);$('p'+i).hidden=i!==n});
-tabs.forEach((b,i)=>b.onclick=()=>show(i));show(0);render();
+tabs.forEach((b,i)=>b.onclick=()=>show(i));show(0);render();start();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
