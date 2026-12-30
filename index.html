@@ -24,6 +24,14 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--bg);bor
 nav button{border:0;color:var(--mute);padding:14px 0}nav button[aria-current=true]{color:var(--act);font-weight:700}
 </style></head><body><main>
 <header><img src="icon-192.png" alt="" width="32" height="32" style="border-radius:8px"><h1>Catatan keuangan</h1></header>
+<pre id="diag" style="white-space:pre-wrap;font-size:12px">Memeriksa…</pre>
+<script>
+const log=[];const show_=()=>{document.getElementById('diag').textContent=log.join('\n')};
+addEventListener('error',e=>{log.push('Error: '+(e.message||'gagal memuat '+(e.target.src||e.target.href||'')));show_()},true);
+addEventListener('load',()=>{
+  log.push('Versi cek 1','Firebase: '+(window.firebase&&firebase.auth&&firebase.firestore?'OK':'TIDAK termuat'),
+  'config.js: '+(typeof CONFIG==='undefined'?'TIDAK terbaca':JSON.stringify(CONFIG).includes('ISI_DI_SINI')?'belum diisi':'OK, '+CONFIG.projectId));show_()});
+</script>
 <div id="login"><form id="fl"><input type="email" name="email" placeholder="Email" required><input type="password" name="pass" placeholder="Kata sandi" required><button class="main">Masuk</button></form></div>
 <div id="app" hidden>
 
@@ -95,7 +103,7 @@ function start(){
       render();if(!q.metadata.fromCache){fresh.add(k);migrate()}
     },fail));
   });
-  $('fl').onsubmit=e=>{e.preventDefault();const f=e.target;auth.signInWithEmailAndPassword(f.email.value.trim(),f.pass.value).catch(()=>alert('Email atau kata sandi salah, atau tidak ada internet.'))};
+  $('fl').onsubmit=e=>{e.preventDefault();const f=e.target;auth.signInWithEmailAndPassword(f.email.value.trim(),f.pass.value).catch(err=>alert('Gagal masuk: '+err.code))};
   $('out').onclick=()=>auth.signOut();
 }
 const num=v=>{const n=Number(String(v).replace(/[.\s]/g,''));return Number.isInteger(n)&&n>0?n:0};
@@ -153,6 +161,7 @@ $('dl').onclick=()=>{
 };
 const tabs=[...document.querySelectorAll('nav button')];
 const show=n=>tabs.forEach((b,i)=>{b.setAttribute('aria-current',i===n);$('p'+i).hidden=i!==n});
-tabs.forEach((b,i)=>b.onclick=()=>show(i));show(0);render();start();
+tabs.forEach((b,i)=>b.onclick=()=>show(i));show(0);render();
+try{start()}catch(err){$('fl').onsubmit=e=>e.preventDefault();alert('Aplikasi gagal dimulai: '+err.message)}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
